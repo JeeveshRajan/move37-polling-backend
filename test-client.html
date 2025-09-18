@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Move37 Polling Test Client</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input, button, select {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        .status.connected {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .poll-results {
+            background-color: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 15px;
+        }
+        .poll-option {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            margin: 5px 0;
+            background-color: white;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        .vote-count {
+            font-weight: bold;
+            color: #007bff;
+        }
+        .log {
+            background-color: #f8f9fa;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+            height: 200px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .log-entry {
+            margin-bottom: 5px;
+            padding: 2px 0;
+        }
+        .log-entry.info {
+            color: #007bff;
+        }
+        .log-entry.success {
+            color: #28a745;
+        }
+        .log-entry.error {
+            color: #dc3545;
+        }
+    </style>
+</head>
+<body>
+    <h1>Move37 Polling Test Client</h1>
+    
+    <div class="container">
+        <h2>Authentication</h2>
+        <div class="form-group">
+            <label for="email">Email:</label>
+            <input type="email" id="email" value="john@example.com" placeholder="Enter email">
+        </div>
+        <div class="form-group">
+            <label for="password">Password:</label>
+            <input type="password" id="password" value="password123" placeholder="Enter password">
+        </div>
+        <button onclick="authenticate()">Login</button>
+        <div id="authStatus" class="status disconnected">Not authenticated</div>
+    </div>
+
+    <div class="container">
+        <h2>WebSocket Connection</h2>
+        <div class="form-group">
+            <label for="serverUrl">Server URL:</label>
+            <input type="text" id="serverUrl" value="ws://localhost:3000" placeholder="WebSocket server URL">
+        </div>
+        <button onclick="connectWebSocket()" id="connectBtn">Connect</button>
+        <button onclick="disconnectWebSocket()" id="disconnectBtn" disabled>Disconnect</button>
+        <div id="wsStatus" class="status disconnected">Disconnected</div>
+    </div>
+
+    <div class="container">
+        <h2>Poll Management</h2>
+        <div class="form-group">
+            <label for="pollId">Poll ID:</label>
+            <input type="text" id="pollId" placeholder="Enter poll ID to subscribe">
+        </div>
+        <button onclick="subscribeToPoll()" id="subscribeBtn" disabled>Subscribe to Poll</button>
+        <button onclick="unsubscribeFromPoll()" id="unsubscribeBtn" disabled>Unsubscribe</button>
+        
+        <div id="pollResults" class="poll-results" style="display: none;">
+            <h3>Live Poll Results</h3>
+            <div id="resultsContainer"></div>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>Vote</h2>
+        <div class="form-group">
+            <label for="pollOptionId">Poll Option ID:</label>
+            <input type="text" id="pollOptionId" placeholder="Enter poll option ID to vote">
+        </div>
+        <button onclick="submitVote()" id="voteBtn" disabled>Submit Vote</button>
+    </div>
+
+    <div class="container">
+        <h2>Activity Log</h2>
+        <div id="log" class="log"></div>
+        <button onclick="clearLog()">Clear Log</button>
+    </div>
+
+    <script>
+        let ws = null;
+        let token = null;
+        let currentPollId = null;
+
+        function log(message, type = 'info') {
+            const logElement = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logElement.appendChild(entry);
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        function clearLog() {
+            document.getElementById('log').innerHTML = '';
+        }
+
+        async function authenticate() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+
+            try {
+                const response = await fetch('http://localhost:3000/api/users', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ name: 'Test User', email, password })
+                });
+
+                const data = await response.json();
+                
+                if (response.ok) {
+                    token = data.token;
+                    document.getElementById('authStatus').textContent = 'Authenticated';
+                    document.getElementById('authStatus').className = 'status connected';
+                    log('Authentication successful', 'success');
+                } else {
+                    // Try to login with existing user
+                    log('User creation failed, trying to get token...', 'info');
+                    // For demo purposes, we'll use a simple approach
+                    // In a real app, you'd have a separate login endpoint
+                    token = 'demo-token';
+                    document.getElementById('authStatus').textContent = 'Demo mode';
+                    document.getElementById('authStatus').className = 'status connected';
+                    log('Using demo token', 'info');
+                }
+            } catch (error) {
+                log(`Authentication error: ${error.message}`, 'error');
+            }
+        }
+
+        function connectWebSocket() {
+            if (!token) {
+                log('Please authenticate first', 'error');
+                return;
+            }
+
+            const serverUrl = document.getElementById('serverUrl').value;
+            const wsUrl = `${serverUrl}?token=${token}`;
+            
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = function() {
+                document.getElementById('wsStatus').textContent = 'Connected';
+                document.getElementById('wsStatus').className = 'status connected';
+                document.getElementById('connectBtn').disabled = true;
+                document.getElementById('disconnectBtn').disabled = false;
+                log('WebSocket connected', 'success');
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                log(`Received: ${JSON.stringify(data, null, 2)}`, 'info');
+                
+                if (data.type === 'poll_update') {
+                    updatePollResults(data.results);
+                } else if (data.type === 'poll_results') {
+                    updatePollResults(data.results);
+                }
+            };
+
+            ws.onclose = function() {
+                document.getElementById('wsStatus').textContent = 'Disconnected';
+                document.getElementById('wsStatus').className = 'status disconnected';
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = true;
+                log('WebSocket disconnected', 'error');
+            };
+
+            ws.onerror = function(error) {
+                log(`WebSocket error: ${error}`, 'error');
+            };
+        }
+
+        function disconnectWebSocket() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+        }
+
+        function subscribeToPoll() {
+            const pollId = document.getElementById('pollId').value;
+            if (!pollId) {
+                log('Please enter a poll ID', 'error');
+                return;
+            }
+
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                log('WebSocket not connected', 'error');
+                return;
+            }
+
+            currentPollId = pollId;
+            ws.send(JSON.stringify({
+                type: 'subscribe',
+                pollId: pollId
+            }));
+
+            document.getElementById('subscribeBtn').disabled = true;
+            document.getElementById('unsubscribeBtn').disabled = false;
+            document.getElementById('pollResults').style.display = 'block';
+            log(`Subscribed to poll: ${pollId}`, 'success');
+        }
+
+        function unsubscribeFromPoll() {
+            if (!currentPollId) return;
+
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'unsubscribe',
+                    pollId: currentPollId
+                }));
+            }
+
+            document.getElementById('subscribeBtn').disabled = false;
+            document.getElementById('unsubscribeBtn').disabled = true;
+            document.getElementById('pollResults').style.display = 'none';
+            log(`Unsubscribed from poll: ${currentPollId}`, 'info');
+            currentPollId = null;
+        }
+
+        function updatePollResults(results) {
+            const container = document.getElementById('resultsContainer');
+            container.innerHTML = '';
+
+            results.forEach(option => {
+                const optionDiv = document.createElement('div');
+                optionDiv.className = 'poll-option';
+                optionDiv.innerHTML = `
+                    <span>${option.text}</span>
+                    <span class="vote-count">${option.voteCount} votes</span>
+                `;
+                container.appendChild(optionDiv);
+            });
+        }
+
+        async function submitVote() {
+            const pollOptionId = document.getElementById('pollOptionId').value;
+            if (!pollOptionId) {
+                log('Please enter a poll option ID', 'error');
+                return;
+            }
+
+            if (!token) {
+                log('Please authenticate first', 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch('http://localhost:3000/api/votes', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ pollOptionId })
+                });
+
+                const data = await response.json();
+                
+                if (response.ok) {
+                    log(`Vote submitted successfully: ${JSON.stringify(data)}`, 'success');
+                } else {
+                    log(`Vote failed: ${data.error}`, 'error');
+                }
+            } catch (error) {
+                log(`Vote error: ${error.message}`, 'error');
+            }
+        }
+
+        // Auto-connect on page load for demo
+        window.onload = function() {
+            log('Test client loaded. Please authenticate and connect to WebSocket.', 'info');
+        };
+    </script>
+</body>
+</html>
